@@ -133,7 +133,7 @@ class DecodedWebsiteRecord:
     original_features: Optional[np.ndarray] = None
 
     def as_dict(self) -> Dict[str, Any]:
-        """Serialise to a plain dictionary (JSON-friendly)."""
+        """Serialize to a plain dictionary (JSON-friendly)."""
         result: Dict[str, Any] = {
             "url": self.url,
             "decoded_features": self.decoded_features.tolist(),
@@ -443,7 +443,7 @@ class QRAMStyleMemory:
         }
 
     def export_layout(self) -> Dict[str, Any]:
-        """Return a JSON-serialisable summary of the memory layout."""
+        """Return a JSON-serializable summary of the memory layout."""
         return {
             "vector_dim": self.vector_dim,
             "backend": self.backend,
@@ -579,7 +579,7 @@ def save_decoded_records_to_json(
     decoded_records: Sequence[DecodedWebsiteRecord],
     json_path: str,
 ) -> None:
-    """Serialise decoded records to a JSON file."""
+    """Serialize decoded records to a JSON file."""
     with open(json_path, "w", encoding="utf-8") as fh:
         json.dump([r.as_dict() for r in decoded_records], fh, ensure_ascii=False, indent=2)
 
@@ -588,14 +588,14 @@ def save_encoded_records_to_json(
     encoded_records: Sequence[Dict[str, Any]],
     json_path: str,
 ) -> None:
-    """Serialise encoded records (as produced by the encoder) to a JSON file."""
+    """Serialize encoded records (as produced by the encoder) to a JSON file."""
 
     def _serialise(obj: Any) -> Any:
         if isinstance(obj, np.ndarray):
             return obj.tolist()
         if isinstance(obj, (np.floating, np.integer)):
             return obj.item()
-        raise TypeError(f"Object of type {type(obj)} is not JSON serialisable")
+        raise TypeError(f"Object of type {type(obj)} is not JSON serializable")
 
     with open(json_path, "w", encoding="utf-8") as fh:
         json.dump(list(encoded_records), fh, default=_serialise, ensure_ascii=False, indent=2)
