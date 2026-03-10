@@ -1,3 +1,4 @@
+import json
 import requests
 from bs4 import BeautifulSoup
 import numpy as np
@@ -143,6 +144,49 @@ def print_page_results(url, data):
     print()
 
 
+def save_encoded_records(crawled_data, json_path):
+    """クロール済みデータをデコーダ互換のJSON形式で保存する。
+
+    出力フォーマット (qiskit-website-recursive-decoder.py が期待する形式)::
+
+        [
+          {
+            "url": "https://example.com",
+            "angles": [0.0, 3.14, 1.57, 0.78],
+            "feature_min": 5.0,
+            "feature_max": 200.0,
+            "features": [5, 200, 10, 8]
+          },
+          ...
+        ]
+
+    QuantumCircuit オブジェクトは JSON シリアライズ不可のため除外する。
+    NumPy 配列・スカラーはリスト/Python スカラーに変換して出力する。
+    """
+    def _serialise(obj):
+        if isinstance(obj, np.ndarray):
+            return obj.tolist()
+        if isinstance(obj, (np.floating, np.integer)):
+            return obj.item()
+        raise TypeError(f"Object of type {type(obj)} is not JSON serializable")
+
+    records = []
+    for url, data in crawled_data.items():
+        record = {
+            "url": url,
+            "angles": data["angles"],
+            "feature_min": data["feature_min"],
+            "feature_max": data["feature_max"],
+            "features": data["features"],
+        }
+        records.append(record)
+
+    with open(json_path, "w", encoding="utf-8") as fh:
+        json.dump(records, fh, default=_serialise, ensure_ascii=False, indent=2)
+
+    print(f"エンコード済みレコードを保存しました: {json_path} ({len(records)} 件)")
+
+
 # ==========================================
 # 実行ブロック
 # ==========================================
@@ -151,6 +195,10 @@ if __name__ == "__main__":
     #start_url = "https://ja.wikipedia.org/wiki/%E9%87%8F%E5%AD%90%E3%82%B3%E3%83%B3%E3%83%94%E3%83%A5%E3%83%BC%E3%82%BF"
     #Get from sys.arv[1] here:
     start_url = sys.argv[1]
+    # 出力JSONファイルパス。指定がなければ encoded_records.json に保存する。
+    # デコーダの呼び出し: python qiskit-website-recursive-decoder.py encoded_records.json
+    output_json = sys.argv[2] if len(sys.argv) > 2 else "encoded_records.json"
+
     # Depth 2まで、各ページ最大2リンクを辿る設定で初期化
     crawler = RecursiveQuantumEncoder(max_depth=2, max_links_per_page=2)
 
@@ -163,3 +211,6 @@ if __name__ == "__main__":
     # 保存されたデータの一部を確認（特徴量・メタデータ・回路を見やすく表示）
     for url, data in list(crawler.crawled_data.items())[:3]:
         print_page_results(url, data)
+
+    # デコーダ互換JSONファイルに保存する
+    save_encoded_records(crawler.crawled_data, output_json)
