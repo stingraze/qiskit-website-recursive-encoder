@@ -17,7 +17,12 @@ class RecursiveQuantumEncoder:
         # クローラーの「メモリ」。無限ループを防ぐための訪問済みURLセット
         self.visited_urls = set()
 
-        # 抽出した回路と特徴量を保存する辞書 {url: {'features': [...], 'circuit': QuantumCircuit}}
+        # 抽出した回路と特徴量を保存する辞書
+        # {url: {'features': np.ndarray, 'feature_min': float, 'feature_max': float,
+        #        'angles': np.ndarray, 'circuit': QuantumCircuit}}
+        # feature_min / feature_max を保存することで、角度 -> 正規化値 -> 元の特徴量
+        # という逆変換（可逆デコード）が可能になる。回路だけでは正規化スケールが
+        # 失われるため、このメタデータの保存が不可欠。
         self.crawled_data = {}
 
     def is_valid_url(self, url):
@@ -34,9 +39,18 @@ class RecursiveQuantumEncoder:
         return np.array([num_links, text_length, num_headers, num_images], dtype=float)
 
     def encode_to_circuit(self, raw_features):
-        """角度符号化 (Angle Encoding) による量子回路生成"""
-        feature_min = np.min(raw_features)
-        feature_max = np.max(raw_features)
+        """角度符号化 (Angle Encoding) による量子回路生成。
+
+        可逆デコードのために回路とともにメタデータも返す。
+        正規化に使った feature_min / feature_max がなければ元の特徴量を
+        復元できないため、両方を呼び出し元で保存する必要がある。
+
+        Returns:
+            tuple: (QuantumCircuit, dict) — 回路と正規化メタデータの辞書。
+                   メタデータには 'feature_min', 'feature_max', 'angles' が含まれる。
+        """
+        feature_min = float(np.min(raw_features))
+        feature_max = float(np.max(raw_features))
 
         if feature_max - feature_min == 0:
             angles = np.zeros_like(raw_features)
@@ -46,7 +60,13 @@ class RecursiveQuantumEncoder:
         qc = QuantumCircuit(len(angles))
         for i, angle in enumerate(angles):
             qc.ry(angle, i)
-        return qc
+
+        metadata = {
+            'feature_min': feature_min,
+            'feature_max': feature_max,
+            'angles': angles.copy(),
+        }
+        return qc, metadata
 
     def crawl_and_encode(self, current_url, current_depth=0):
         """再帰的にページをクロールし、量子回路にエンコードする"""
@@ -65,12 +85,17 @@ class RecursiveQuantumEncoder:
 
             # 特徴量の抽出と量子回路へのエンコード
             features = self.extract_features(soup)
-            circuit = self.encode_to_circuit(features)
+            circuit, metadata = self.encode_to_circuit(features)
 
-            # データの保存
+            # データの保存 — feature_min / feature_max / angles を保持することで
+            # デコーダが元の特徴量を正確に再構築できる（可逆性の保証）。
+            # URLをキーとした辞書に保存するため、QRAM スタイルの高速ルックアップも可能。
             self.crawled_data[current_url] = {
                 'features': features,
-                'circuit': circuit
+                'feature_min': metadata['feature_min'],
+                'feature_max': metadata['feature_max'],
+                'angles': metadata['angles'],
+                'circuit': circuit,
             }
 
             # 最大深さに達していない場合のみ、ページ内のリンクを抽出して再帰呼び出し
@@ -96,15 +121,21 @@ class RecursiveQuantumEncoder:
 
 
 def print_page_results(url, data):
-    """URLごとの特徴量と量子回路を分かりやすく表示する"""
+    """URLごとの特徴量・メタデータ・量子回路を分かりやすく表示する"""
     f = data['features']
     circuit = data['circuit']
+    fmin = data['feature_min']
+    fmax = data['feature_max']
+    angles = data['angles']
 
     print(f"URL: {url}")
     print(f"  リンク数      : {int(f[0])}")
     print(f"  文字数        : {int(f[1])}")
     print(f"  見出し数      : {int(f[2])}")
     print(f"  画像数        : {int(f[3])}")
+    print(f"  feature_min   : {fmin}")
+    print(f"  feature_max   : {fmax}")
+    print(f"  angles (rad)  : {np.round(angles, 4)}")
     print(f"  回路の深さ    : {circuit.depth()}")
     print("  量子回路:")
     # テキスト形式で回路図を出力
@@ -129,6 +160,6 @@ if __name__ == "__main__":
 
     print(f"エンコード完了ページ数: {len(crawler.crawled_data)}\n")
 
-    # 保存されたデータの一部を確認（特徴量と回路を見やすく表示）
+    # 保存されたデータの一部を確認（特徴量・メタデータ・回路を見やすく表示）
     for url, data in list(crawler.crawled_data.items())[:3]:
         print_page_results(url, data)
