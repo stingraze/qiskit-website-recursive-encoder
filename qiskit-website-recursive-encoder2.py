@@ -3,7 +3,7 @@ from bs4 import BeautifulSoup
 import numpy as np
 from urllib.parse import urljoin, urlparse
 from qiskit import QuantumCircuit
-
+import sys
 
 class RecursiveQuantumEncoder:
     def __init__(self, max_depth=2, max_links_per_page=3):
@@ -116,8 +116,10 @@ def print_page_results(url, data):
 # 実行ブロック
 # ==========================================
 if __name__ == "__main__":
-    start_url = "https://ja.wikipedia.org/wiki/%E9%87%8F%E5%AD%90%E3%82%B3%E3%83%B3%E3%83%94%E3%83%A5%E3%83%BC%E3%82%BF"
-
+    #This is a test, so the modified one is to get from sys.argv[1]
+    #start_url = "https://ja.wikipedia.org/wiki/%E9%87%8F%E5%AD%90%E3%82%B3%E3%83%B3%E3%83%94%E3%83%A5%E3%83%BC%E3%82%BF"
+    #Get from sys.arv[1] here:
+    start_url = sys.argv[1]
     # Depth 2まで、各ページ最大2リンクを辿る設定で初期化
     crawler = RecursiveQuantumEncoder(max_depth=2, max_links_per_page=2)
 
