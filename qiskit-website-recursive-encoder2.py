@@ -1,10 +1,13 @@
+import argparse
 import json
+import sys
+from urllib.parse import urljoin, urlparse
+
+import numpy as np
 import requests
 from bs4 import BeautifulSoup
-import numpy as np
-from urllib.parse import urljoin, urlparse
 from qiskit import QuantumCircuit
-import sys
+
 
 class RecursiveQuantumEncoder:
     def __init__(self, max_depth=2, max_links_per_page=3):
@@ -29,14 +32,14 @@ class RecursiveQuantumEncoder:
     def is_valid_url(self, url):
         """HTTP/HTTPSの有効なURLかチェックする"""
         parsed = urlparse(url)
-        return bool(parsed.netloc) and parsed.scheme in ['http', 'https']
+        return bool(parsed.netloc) and parsed.scheme in ["http", "https"]
 
     def extract_features(self, soup):
         """BeautifulSoupから4つの特徴量を抽出"""
-        num_links = len(soup.find_all('a'))
+        num_links = len(soup.find_all("a"))
         text_length = len(soup.get_text(strip=True))
-        num_headers = len(soup.find_all(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']))
-        num_images = len(soup.find_all('img'))
+        num_headers = len(soup.find_all(["h1", "h2", "h3", "h4", "h5", "h6"]))
+        num_images = len(soup.find_all("img"))
         return np.array([num_links, text_length, num_headers, num_images], dtype=float)
 
     def encode_to_circuit(self, raw_features):
@@ -63,15 +66,14 @@ class RecursiveQuantumEncoder:
             qc.ry(angle, i)
 
         metadata = {
-            'feature_min': feature_min,
-            'feature_max': feature_max,
-            'angles': angles.copy(),
+            "feature_min": feature_min,
+            "feature_max": feature_max,
+            "angles": angles.copy(),
         }
         return qc, metadata
 
     def crawl_and_encode(self, current_url, current_depth=0):
         """再帰的にページをクロールし、量子回路にエンコードする"""
-        # 終了条件: 最大深さに達したか、既に訪問済みの場合はスキップ
         if current_depth > self.max_depth or current_url in self.visited_urls:
             return
 
@@ -79,41 +81,32 @@ class RecursiveQuantumEncoder:
         self.visited_urls.add(current_url)
 
         try:
-            headers = {'User-Agent': 'Mozilla/5.0 (RecursiveQuantumBot 1.0)'}
+            headers = {"User-Agent": "Mozilla/5.0 (RecursiveQuantumBot 1.0)"}
             response = requests.get(current_url, headers=headers, timeout=5)
             response.raise_for_status()
-            soup = BeautifulSoup(response.content, 'html.parser')
+            soup = BeautifulSoup(response.content, "html.parser")
 
-            # 特徴量の抽出と量子回路へのエンコード
             features = self.extract_features(soup)
             circuit, metadata = self.encode_to_circuit(features)
 
-            # データの保存 — feature_min / feature_max / angles を保持することで
-            # デコーダが元の特徴量を正確に再構築できる（可逆性の保証）。
-            # URLをキーとした辞書に保存するため、QRAM スタイルの高速ルックアップも可能。
             self.crawled_data[current_url] = {
-                'features': features,
-                'feature_min': metadata['feature_min'],
-                'feature_max': metadata['feature_max'],
-                'angles': metadata['angles'],
-                'circuit': circuit,
+                "features": features,
+                "feature_min": metadata["feature_min"],
+                "feature_max": metadata["feature_max"],
+                "angles": metadata["angles"],
+                "circuit": circuit,
             }
 
-            # 最大深さに達していない場合のみ、ページ内のリンクを抽出して再帰呼び出し
             if current_depth < self.max_depth:
                 links_found = 0
-                for a_tag in soup.find_all('a', href=True):
-                    # 相対URLを絶対URLに変換
-                    next_url = urljoin(current_url, a_tag['href'])
-
-                    # URLのフラグメント（#以降）を削除して重複を減らす
-                    next_url = next_url.split('#')[0]
+                for a_tag in soup.find_all("a", href=True):
+                    next_url = urljoin(current_url, a_tag["href"])
+                    next_url = next_url.split("#")[0]
 
                     if self.is_valid_url(next_url) and next_url not in self.visited_urls:
                         self.crawl_and_encode(next_url, current_depth + 1)
                         links_found += 1
 
-                        # 探索範囲が爆発しないように制限をかける
                         if links_found >= self.max_links_per_page:
                             break
 
@@ -123,11 +116,11 @@ class RecursiveQuantumEncoder:
 
 def print_page_results(url, data):
     """URLごとの特徴量・メタデータ・量子回路を分かりやすく表示する"""
-    f = data['features']
-    circuit = data['circuit']
-    fmin = data['feature_min']
-    fmax = data['feature_max']
-    angles = data['angles']
+    f = data["features"]
+    circuit = data["circuit"]
+    fmin = data["feature_min"]
+    fmax = data["feature_max"]
+    angles = data["angles"]
 
     print(f"URL: {url}")
     print(f"  リンク数      : {int(f[0])}")
@@ -139,30 +132,17 @@ def print_page_results(url, data):
     print(f"  angles (rad)  : {np.round(angles, 4)}")
     print(f"  回路の深さ    : {circuit.depth()}")
     print("  量子回路:")
-    # テキスト形式で回路図を出力
-    print(circuit.draw(output='text'))
+    print(circuit.draw(output="text"))
     print()
 
 
-def save_encoded_records(crawled_data, json_path):
+def save_encoded_records(crawled_data, json_path, indent=None):
     """クロール済みデータをデコーダ互換のJSON形式で保存する。
 
-    出力フォーマット (qiskit-website-recursive-decoder.py が期待する形式)::
-
-        [
-          {
-            "url": "https://example.com",
-            "angles": [0.0, 3.14, 1.57, 0.78],
-            "feature_min": 5.0,
-            "feature_max": 200.0,
-            "features": [5, 200, 10, 8]
-          },
-          ...
-        ]
-
-    QuantumCircuit オブジェクトは JSON シリアライズ不可のため除外する。
-    NumPy 配列・スカラーはリスト/Python スカラーに変換して出力する。
+    indent を None にすると、よりコンパクトな JSON を出力でき、
+    大きいクロール結果でもファイルサイズを抑えやすくなる。
     """
+
     def _serialise(obj):
         if isinstance(obj, np.ndarray):
             return obj.tolist()
@@ -182,35 +162,64 @@ def save_encoded_records(crawled_data, json_path):
         records.append(record)
 
     with open(json_path, "w", encoding="utf-8") as fh:
-        json.dump(records, fh, default=_serialise, ensure_ascii=False, indent=2)
+        json.dump(records, fh, default=_serialise, ensure_ascii=False, indent=indent)
 
     print(f"エンコード済みレコードを保存しました: {json_path} ({len(records)} 件)")
 
 
-# ==========================================
-# 実行ブロック
-# ==========================================
-if __name__ == "__main__":
-    #This is a test, so the modified one is to get from sys.argv[1]
-    #start_url = "https://ja.wikipedia.org/wiki/%E9%87%8F%E5%AD%90%E3%82%B3%E3%83%B3%E3%83%94%E3%83%A5%E3%83%BC%E3%82%BF"
-    #Get from sys.arv[1] here:
-    start_url = sys.argv[1]
-    # 出力JSONファイルパス。指定がなければ encoded_records.json に保存する。
-    # デコーダの呼び出し: python qiskit-website-recursive-decoder.py encoded_records.json
-    output_json = sys.argv[2] if len(sys.argv) > 2 else "encoded_records.json"
+def build_argument_parser():
+    parser = argparse.ArgumentParser(
+        description="Recursively crawl a website, encode page features into quantum circuits, and export decoder-compatible JSON."
+    )
+    parser.add_argument("start_url", help="The initial URL to crawl.")
+    parser.add_argument(
+        "output_json",
+        nargs="?",
+        default="encoded_records.json",
+        help="Path to the output JSON file.",
+    )
+    parser.add_argument(
+        "--max-depth",
+        type=int,
+        default=2,
+        help="Maximum crawl depth.",
+    )
+    parser.add_argument(
+        "--max-links-per-page",
+        type=int,
+        default=2,
+        help="Maximum number of links to follow per page.",
+    )
+    parser.add_argument(
+        "--json-indent",
+        type=int,
+        default=None,
+        help="Indentation level for JSON output. Use a smaller number or omit for larger/more compact output files.",
+    )
+    parser.add_argument(
+        "--preview-count",
+        type=int,
+        default=3,
+        help="Number of crawled pages to print as a preview before saving.",
+    )
+    return parser
 
-    # Depth 2まで、各ページ最大2リンクを辿る設定で初期化
-    crawler = RecursiveQuantumEncoder(max_depth=2, max_links_per_page=2)
+
+if __name__ == "__main__":
+    args = build_argument_parser().parse_args()
+
+    crawler = RecursiveQuantumEncoder(
+        max_depth=args.max_depth,
+        max_links_per_page=args.max_links_per_page,
+    )
 
     print("--- クロール開始 ---")
-    crawler.crawl_and_encode(start_url)
+    crawler.crawl_and_encode(args.start_url)
     print("--- クロール完了 ---\n")
 
     print(f"エンコード完了ページ数: {len(crawler.crawled_data)}\n")
 
-    # 保存されたデータの一部を確認（特徴量・メタデータ・回路を見やすく表示）
-    for url, data in list(crawler.crawled_data.items())[:3]:
+    for url, data in list(crawler.crawled_data.items())[: args.preview_count]:
         print_page_results(url, data)
 
-    # デコーダ互換JSONファイルに保存する
-    save_encoded_records(crawler.crawled_data, output_json)
+    save_encoded_records(crawler.crawled_data, args.output_json, indent=args.json_indent)
