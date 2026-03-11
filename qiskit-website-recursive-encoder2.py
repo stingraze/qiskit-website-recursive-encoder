@@ -10,13 +10,15 @@ from qiskit import QuantumCircuit
 
 
 class RecursiveQuantumEncoder:
-    def __init__(self, max_depth=2, max_links_per_page=3):
+    def __init__(self, max_depth=2, max_links_per_page=3, max_pages=None):
         """
         max_depth: リンクを辿る最大階層
         max_links_per_page: 1ページあたり処理するリンクの上限（テスト用）
+        max_pages: クロールする総ページ数の上限（URL数ベース）
         """
         self.max_depth = max_depth
         self.max_links_per_page = max_links_per_page
+        self.max_pages = max_pages
 
         # クローラーの「メモリ」。無限ループを防ぐための訪問済みURLセット
         self.visited_urls = set()
@@ -28,6 +30,10 @@ class RecursiveQuantumEncoder:
         # という逆変換（可逆デコード）が可能になる。回路だけでは正規化スケールが
         # 失われるため、このメタデータの保存が不可欠。
         self.crawled_data = {}
+
+    def has_reached_page_limit(self):
+        """総クロールページ数の上限に達したかを返す"""
+        return self.max_pages is not None and len(self.visited_urls) >= self.max_pages
 
     def is_valid_url(self, url):
         """HTTP/HTTPSの有効なURLかチェックする"""
@@ -77,6 +83,9 @@ class RecursiveQuantumEncoder:
         if current_depth > self.max_depth or current_url in self.visited_urls:
             return
 
+        if self.has_reached_page_limit():
+            return
+
         print(f"{'  ' * current_depth}探索中 [Depth {current_depth}]: {current_url}")
         self.visited_urls.add(current_url)
 
@@ -104,6 +113,8 @@ class RecursiveQuantumEncoder:
                     next_url = next_url.split("#")[0]
 
                     if self.is_valid_url(next_url) and next_url not in self.visited_urls:
+                        if self.has_reached_page_limit():
+                            break
                         self.crawl_and_encode(next_url, current_depth + 1)
                         links_found += 1
 
@@ -191,6 +202,12 @@ def build_argument_parser():
         help="Maximum number of links to follow per page.",
     )
     parser.add_argument(
+        "--max-pages",
+        type=int,
+        default=None,
+        help="Maximum total number of pages/URLs to crawl across the whole run.",
+    )
+    parser.add_argument(
         "--json-indent",
         type=int,
         default=None,
@@ -211,6 +228,7 @@ if __name__ == "__main__":
     crawler = RecursiveQuantumEncoder(
         max_depth=args.max_depth,
         max_links_per_page=args.max_links_per_page,
+        max_pages=args.max_pages,
     )
 
     print("--- クロール開始 ---")
