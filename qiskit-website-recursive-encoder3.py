@@ -18,6 +18,16 @@ the subset that were actually followed during the crawl), navigators such as
 ``qiskit-navigator2.py`` can build a real link graph from actual hyperlink
 relationships instead of relying on heuristic approximations based on crawl
 order or URL path hierarchy.
+
+Seeds file support
+------------------
+When no ``start_url`` positional argument is given on the command line, the
+script reads seed URLs from a seeds file (default: ``seeds.txt`` in the
+current working directory, overridable via ``--seeds-file``).  Each line in
+the seeds file is treated as a depth-0 starting point for the recursive crawl.
+Blank lines and lines beginning with ``#`` are ignored, allowing comments.
+The ``visited_urls`` set and ``max_pages`` limit are shared across all seeds so
+that no URL is crawled twice and the global page cap is respected.
 """
 
 import argparse
@@ -29,6 +39,12 @@ import numpy as np
 import requests
 from bs4 import BeautifulSoup
 from qiskit import QuantumCircuit
+
+
+def _is_valid_url(url):
+    """HTTP/HTTPSの有効なURLかチェックする (モジュールレベルのユーティリティ)"""
+    parsed = urlparse(url)
+    return bool(parsed.netloc) and parsed.scheme in ["http", "https"]
 
 
 class RecursiveQuantumEncoder:
@@ -60,8 +76,7 @@ class RecursiveQuantumEncoder:
 
     def is_valid_url(self, url):
         """HTTP/HTTPSの有効なURLかチェックする"""
-        parsed = urlparse(url)
-        return bool(parsed.netloc) and parsed.scheme in ["http", "https"]
+        return _is_valid_url(url)
 
     def extract_features(self, soup):
         """BeautifulSoupから4つの特徴量を抽出"""
@@ -233,11 +248,42 @@ def save_encoded_records(crawled_data, json_path, indent=None):
     print(f"エンコード済みレコードを保存しました: {json_path} ({len(records)} 件)")
 
 
+def load_seed_urls(filepath):
+    """シードファイルから有効なURLのリストを読み込む。
+
+    Args:
+        filepath (str): シードファイルのパス。1行1URL形式。
+                        空行および ``#`` で始まる行はスキップする。
+
+    Returns:
+        list[str]: 有効なURLのリスト。
+
+    Warns:
+        URLとして無効な行が含まれていた場合は警告を表示するが処理は継続する。
+    """
+    urls = []
+    with open(filepath, encoding="utf-8") as fh:
+        for lineno, raw_line in enumerate(fh, start=1):
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if _is_valid_url(line):
+                urls.append(line)
+            else:
+                print(f"警告: {filepath}:{lineno}: 無効なURLをスキップします: {line!r}")
+    return urls
+
+
 def build_argument_parser():
     parser = argparse.ArgumentParser(
         description="Recursively crawl a website, encode page features into quantum circuits, and export decoder-compatible JSON with outgoing URLs."
     )
-    parser.add_argument("start_url", help="The initial URL to crawl.")
+    parser.add_argument(
+        "start_url",
+        nargs="?",
+        default=None,
+        help="The initial URL to crawl. When omitted, seed URLs are read from the seeds file.",
+    )
     parser.add_argument(
         "output_json",
         nargs="?",
@@ -269,6 +315,11 @@ def build_argument_parser():
         help="Indentation level for JSON output. Use a smaller number or omit for larger/more compact output files.",
     )
     parser.add_argument(
+        "--seeds-file",
+        default="seeds.txt",
+        help="Path to a seeds file containing one URL per line (default: seeds.txt). Used when start_url is not provided.",
+    )
+    parser.add_argument(
         "--preview-count",
         type=int,
         default=3,
@@ -286,8 +337,24 @@ if __name__ == "__main__":
         max_pages=args.max_pages,
     )
 
+    if args.start_url is not None:
+        seed_urls = [args.start_url]
+    else:
+        seeds_path = args.seeds_file
+        try:
+            seed_urls = load_seed_urls(seeds_path)
+        except OSError as exc:
+            print(f"エラー: シードファイルを読み込めませんでした ({seeds_path}): {exc}", file=sys.stderr)
+            sys.exit(1)
+        if not seed_urls:
+            print(f"エラー: シードファイルに有効なURLが見つかりませんでした: {seeds_path}", file=sys.stderr)
+            sys.exit(1)
+
+    n = len(seed_urls)
     print("--- クロール開始 ---")
-    crawler.crawl_and_encode(args.start_url)
+    for i, url in enumerate(seed_urls, start=1):
+        print(f"--- シード {i}/{n}: {url} ---")
+        crawler.crawl_and_encode(url)
     print("--- クロール完了 ---\n")
 
     print(f"エンコード完了ページ数: {len(crawler.crawled_data)}\n")

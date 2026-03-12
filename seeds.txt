@@ -1,0 +1,6 @@
+# Seed URLs for qiskit-website-recursive-encoder3.py
+# One URL per line. Lines starting with # are comments.
+# Blank lines are also ignored.
+
+https://www.ibm.com/quantum
+https://qiskit.github.io/qiskit/
